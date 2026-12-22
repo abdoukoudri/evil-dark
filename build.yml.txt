@@ -1,0 +1,76 @@
+name: Build EVIL DARK APK
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Version
+        id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="0.0.${GITHUB_RUN_NUMBER}"; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Stamp version and repo into the game
+        run: |
+          sed -i -e "s/__GAME_VERSION__/${{ steps.v.outputs.version }}/g" -e "s#__REPO__#${{ github.repository }}#g" www/js/updater.js
+          test -f www/index.html
+
+      - name: Install
+        run: npm install --no-audit --no-fund
+
+      - name: Create Android project
+        run: |
+          npx cap add android
+          ED_VERSION="${{ steps.v.outputs.version }}" ED_CODE="${{ github.run_number }}" python3 tools/patch_android.py
+          npx cap sync android
+
+      - name: Icons and splash
+        continue-on-error: true
+        run: npx --yes @capacitor/assets generate --android --iconBackgroundColor '#0b0c10' --iconBackgroundColorDark '#0b0c10' --splashBackgroundColor '#0b0c10' --splashBackgroundColorDark '#0b0c10'
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Collect files
+        run: |
+          V="${{ steps.v.outputs.version }}"
+          mkdir out
+          cp android/app/build/outputs/apk/release/app-release.apk "out/EvilDark-$V.apk"
+          (cd www && zip -qr "../out/EvilDark-$V.zip" .)
+          TAG="${GITHUB_REF_NAME}"
+          SUM=$(sha256sum "out/EvilDark-$V.zip" | cut -d' ' -f1)
+          echo "{\"version\":\"$V\",\"checksum\":\"$SUM\",\"url\":\"https://github.com/${{ github.repository }}/releases/download/$TAG/EvilDark-$V.zip\"}" > out/version.json
+          cat out/version.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EvilDark-APK
+          path: out/*.apk
+
+      - name: Publish release files
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*

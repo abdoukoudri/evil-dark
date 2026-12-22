@@ -1,0 +1,11 @@
+{
+  "appId": "com.evildark.game",
+  "appName": "EVIL DARK",
+  "webDir": "www",
+  "backgroundColor": "#0b0c10",
+  "server": { "androidScheme": "https" },
+  "plugins": {
+    "CapacitorHttp": { "enabled": true },
+    "CapacitorUpdater": { "autoUpdate": false, "appReadyTimeout": 15000, "resetWhenUpdate": true }
+  }
+}
